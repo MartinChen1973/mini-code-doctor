@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}代码扫描结果{% endblock %} - Mini Code Doctor</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <h1 class="nav-title">Mini Code Doctor</h1>
+            <ul class="nav-menu">
+                <li><a href="{{ url_for('index') }}" id="nav-overview">概览</a></li>
+                <li><a href="{{ url_for('files') }}" id="nav-files">文件列表</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <main class="main-content">
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="footer">
+        <p>Mini Code Doctor - Python代码质量扫描工具</p>
+    </footer>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/error_codes.js') }}"></script>
+    <script>
+        // 设置导航栏活动状态
+        (function() {
+            const path = window.location.pathname;
+            if (path === '/' || path.startsWith('/?')) {
+                document.getElementById('nav-overview')?.classList.add('active');
+            } else if (path.startsWith('/files') || path.startsWith('/file/')) {
+                document.getElementById('nav-files')?.classList.add('active');
+            }
+        })();
+    </script>
+    {% block extra_scripts %}{% endblock %}
+</body>
+</html>
+

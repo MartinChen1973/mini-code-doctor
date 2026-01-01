@@ -1,0 +1,207 @@
+{% extends "base.html" %}
+
+{% block title %}文件列表{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h2>文件列表</h2>
+    
+    <div id="loading" class="loading">正在加载数据...</div>
+    <div id="error" class="error" style="display: none;"></div>
+    
+    <div id="content" style="display: none;">
+        <!-- 搜索和筛选 -->
+        <section class="section filter-section">
+            <div class="filter-controls">
+                <div class="search-box">
+                    <input type="text" id="search-input" placeholder="搜索文件名..." class="search-input">
+                </div>
+                <div class="filter-buttons">
+                    <button class="filter-btn active" data-type="all">全部</button>
+                    <button class="filter-btn" data-type="error">❌ 错误</button>
+                    <button class="filter-btn" data-type="warning">⚠️ 警告</button>
+                    <button class="filter-btn" data-type="refactor">🔧 重构</button>
+                    <button class="filter-btn" data-type="convention">📋 规范</button>
+                    <button class="filter-btn" data-type="information">ℹ️ 信息</button>
+                </div>
+                <div class="sort-controls">
+                    <label>排序:</label>
+                    <select id="sort-select" class="sort-select">
+                        <option value="issues-desc">问题数 (高到低)</option>
+                        <option value="issues-asc">问题数 (低到高)</option>
+                        <option value="name-asc">文件名 (A-Z)</option>
+                        <option value="name-desc">文件名 (Z-A)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="filter-info">
+                <span id="file-count">共 <strong>0</strong> 个文件</span>
+            </div>
+        </section>
+
+        <!-- 文件列表 -->
+        <section class="section files-section">
+            <div class="table-container">
+                <table class="files-table">
+                    <thead>
+                        <tr>
+                            <th>文件路径</th>
+                            <th>总问题数</th>
+                            <th>❌ 错误</th>
+                            <th>⚠️ 警告</th>
+                            <th>🔧 重构</th>
+                            <th>📋 规范</th>
+                            <th>ℹ️ 信息</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="files-tbody">
+                        <!-- 由JavaScript动态填充 -->
+                    </tbody>
+                </table>
+            </div>
+            <div id="empty-message" class="empty-message" style="display: none;">
+                <p>没有找到匹配的文件</p>
+            </div>
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    let allFiles = [];
+    let filteredFiles = [];
+    
+    // 加载数据
+    fetch('/api/data')
+        .then(response => response.json())
+        .then(data => {
+            if (data.error) {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error').textContent = data.error;
+                return;
+            }
+            
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('content').style.display = 'block';
+            
+            allFiles = data.files || [];
+            filteredFiles = [...allFiles];
+            renderFiles();
+        })
+        .catch(error => {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('error').style.display = 'block';
+            document.getElementById('error').textContent = '加载数据失败: ' + error.message;
+        });
+    
+    // 搜索功能
+    document.getElementById('search-input').addEventListener('input', function(e) {
+        applyFilters();
+    });
+    
+    // 筛选功能
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            this.classList.add('active');
+            applyFilters();
+        });
+    });
+    
+    // 排序功能
+    document.getElementById('sort-select').addEventListener('change', function() {
+        applyFilters();
+    });
+    
+    function applyFilters() {
+        const searchText = document.getElementById('search-input').value.toLowerCase();
+        const activeFilter = document.querySelector('.filter-btn.active').dataset.type;
+        const sortOption = document.getElementById('sort-select').value;
+        
+        // 筛选
+        filteredFiles = allFiles.filter(file => {
+            // 搜索筛选
+            if (searchText && !file.path.toLowerCase().includes(searchText)) {
+                return false;
+            }
+            
+            // 类型筛选
+            if (activeFilter !== 'all') {
+                const stats = file.stats || {};
+                const issuesByType = stats.issues_by_type || {};
+                if (!issuesByType[activeFilter] || issuesByType[activeFilter] === 0) {
+                    return false;
+                }
+            }
+            
+            return true;
+        });
+        
+        // 排序
+        filteredFiles.sort((a, b) => {
+            const aStats = a.stats || {};
+            const bStats = b.stats || {};
+            const aIssues = aStats.total_issues || 0;
+            const bIssues = bStats.total_issues || 0;
+            
+            switch(sortOption) {
+                case 'issues-desc':
+                    return bIssues - aIssues;
+                case 'issues-asc':
+                    return aIssues - bIssues;
+                case 'name-asc':
+                    return a.path.localeCompare(b.path);
+                case 'name-desc':
+                    return b.path.localeCompare(a.path);
+                default:
+                    return 0;
+            }
+        });
+        
+        renderFiles();
+    }
+    
+    function renderFiles() {
+        const tbody = document.getElementById('files-tbody');
+        const emptyMsg = document.getElementById('empty-message');
+        
+        if (filteredFiles.length === 0) {
+            tbody.innerHTML = '';
+            emptyMsg.style.display = 'block';
+            document.getElementById('file-count').innerHTML = '共 <strong>0</strong> 个文件';
+            return;
+        }
+        
+        emptyMsg.style.display = 'none';
+        document.getElementById('file-count').innerHTML = `共 <strong>${filteredFiles.length}</strong> 个文件`;
+        
+        tbody.innerHTML = filteredFiles.map(file => {
+            const stats = file.stats || {};
+            const issuesByType = stats.issues_by_type || {};
+            const totalIssues = stats.total_issues || 0;
+            const encodedPath = encodeURIComponent(file.path);
+            
+            return `
+                <tr>
+                    <td class="file-path-cell">
+                        <a href="/file/${encodedPath}" class="file-link">${file.path}</a>
+                    </td>
+                    <td class="issue-count-cell">${totalIssues}</td>
+                    <td class="issue-type-cell error">${issuesByType.error || 0}</td>
+                    <td class="issue-type-cell warning">${issuesByType.warning || 0}</td>
+                    <td class="issue-type-cell refactor">${issuesByType.refactor || 0}</td>
+                    <td class="issue-type-cell convention">${issuesByType.convention || 0}</td>
+                    <td class="issue-type-cell information">${issuesByType.information || 0}</td>
+                    <td>
+                        <a href="/file/${encodedPath}" class="btn btn-sm btn-primary">查看详情</a>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+</script>
+{% endblock %}
+

@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+
+{% block title %}文件详情{% endblock %}
+
+{% block content %}
+<div class="container">
+    <div class="breadcrumb">
+        <a href="{{ url_for('files') }}">文件列表</a> | 
+        <span>文件详情</span>
+    </div>
+    
+    <h2 id="file-path-title">文件详情</h2>
+    
+    <div id="loading" class="loading">正在加载数据...</div>
+    <div id="error" class="error" style="display: none;"></div>
+    
+    <div id="content" style="display: none;">
+        <!-- 文件信息 -->
+        <section class="section file-info-section">
+            <h3>文件信息</h3>
+            <div class="file-info">
+                <div class="file-path-display" id="file-path-display">-</div>
+                <div class="file-stats" id="file-stats"></div>
+            </div>
+        </section>
+
+        <!-- 筛选控制 -->
+        <section class="section filter-section">
+            <div class="filter-controls">
+                <div class="filter-buttons">
+                    <button class="filter-btn active" data-type="all">全部</button>
+                    <button class="filter-btn" data-type="error">❌ 错误</button>
+                    <button class="filter-btn" data-type="warning">⚠️ 警告</button>
+                    <button class="filter-btn" data-type="refactor">🔧 重构</button>
+                    <button class="filter-btn" data-type="convention">📋 规范</button>
+                    <button class="filter-btn" data-type="information">ℹ️ 信息</button>
+                </div>
+                <div class="sort-controls">
+                    <label>排序:</label>
+                    <select id="sort-select" class="sort-select">
+                        <option value="line-asc">行号 (低到高)</option>
+                        <option value="line-desc">行号 (高到低)</option>
+                        <option value="type">类型</option>
+                        <option value="code">代码</option>
+                    </select>
+                </div>
+            </div>
+            <div class="filter-info">
+                <span id="issue-count">共 <strong>0</strong> 个问题</span>
+            </div>
+        </section>
+
+        <!-- 问题列表 -->
+        <section class="section issues-section">
+            <div class="table-container">
+                <table class="issues-table">
+                    <thead>
+                        <tr>
+                            <th>行号</th>
+                            <th>列号</th>
+                            <th>类型</th>
+                            <th>代码</th>
+                            <th>消息</th>
+                            <th>符号</th>
+                        </tr>
+                    </thead>
+                    <tbody id="issues-tbody">
+                        <!-- 由JavaScript动态填充 -->
+                    </tbody>
+                </table>
+            </div>
+            <div id="empty-message" class="empty-message" style="display: none;">
+                <p>没有找到匹配的问题</p>
+            </div>
+        </section>
+
+        <!-- 返回链接 -->
+        <section class="section actions-section">
+            <a href="{{ url_for('files') }}" class="btn btn-secondary">返回文件列表</a>
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    const filePath = decodeURIComponent('{{ file_path }}');
+    let allIssues = [];
+    let filteredIssues = [];
+    
+    // 加载文件数据
+    fetch('/api/file/' + encodeURIComponent(filePath))
+        .then(response => response.json())
+        .then(data => {
+            if (data.error) {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error').textContent = data.error;
+                return;
+            }
+            
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('content').style.display = 'block';
+            
+            const fileData = data.file || {};
+            allIssues = fileData.issues || [];
+            filteredIssues = [...allIssues];
+            
+            // 显示文件信息
+            document.getElementById('file-path-title').textContent = fileData.path || filePath;
+            document.getElementById('file-path-display').textContent = fileData.path || filePath;
+            
+            const stats = fileData.stats || {};
+            const issuesByType = stats.issues_by_type || {};
+            document.getElementById('file-stats').innerHTML = `
+                <div class="stat-badge">总问题数: <strong>${stats.total_issues || 0}</strong></div>
+                ${issuesByType.error ? `<div class="stat-badge error">${getErrorTypeDisplayName('error')}: ${issuesByType.error}</div>` : ''}
+                ${issuesByType.warning ? `<div class="stat-badge warning">${getErrorTypeDisplayName('warning')}: ${issuesByType.warning}</div>` : ''}
+                ${issuesByType.refactor ? `<div class="stat-badge refactor">${getErrorTypeDisplayName('refactor')}: ${issuesByType.refactor}</div>` : ''}
+                ${issuesByType.convention ? `<div class="stat-badge convention">${getErrorTypeDisplayName('convention')}: ${issuesByType.convention}</div>` : ''}
+                ${issuesByType.information ? `<div class="stat-badge information">${getErrorTypeDisplayName('information')}: ${issuesByType.information}</div>` : ''}
+            `;
+            
+            renderIssues();
+        })
+        .catch(error => {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('error').style.display = 'block';
+            document.getElementById('error').textContent = '加载数据失败: ' + error.message;
+        });
+    
+    // 筛选功能
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            this.classList.add('active');
+            applyFilters();
+        });
+    });
+    
+    // 排序功能
+    document.getElementById('sort-select').addEventListener('change', function() {
+        applyFilters();
+    });
+    
+    function applyFilters() {
+        const activeFilter = document.querySelector('.filter-btn.active').dataset.type;
+        const sortOption = document.getElementById('sort-select').value;
+        
+        // 筛选
+        filteredIssues = allIssues.filter(issue => {
+            if (activeFilter === 'all') return true;
+            return issue.type === activeFilter;
+        });
+        
+        // 排序
+        filteredIssues.sort((a, b) => {
+            switch(sortOption) {
+                case 'line-asc':
+                    return (a.line || 0) - (b.line || 0);
+                case 'line-desc':
+                    return (b.line || 0) - (a.line || 0);
+                case 'type':
+                    return (a.type || '').localeCompare(b.type || '');
+                case 'code':
+                    return (a.code || '').localeCompare(b.code || '');
+                default:
+                    return 0;
+            }
+        });
+        
+        renderIssues();
+    }
+    
+    function renderIssues() {
+        const tbody = document.getElementById('issues-tbody');
+        const emptyMsg = document.getElementById('empty-message');
+        
+        if (filteredIssues.length === 0) {
+            tbody.innerHTML = '';
+            emptyMsg.style.display = 'block';
+            document.getElementById('issue-count').innerHTML = '共 <strong>0</strong> 个问题';
+            return;
+        }
+        
+        emptyMsg.style.display = 'none';
+        document.getElementById('issue-count').innerHTML = `共 <strong>${filteredIssues.length}</strong> 个问题`;
+        
+        tbody.innerHTML = filteredIssues.map(issue => {
+            const typeClass = issue.type || 'unknown';
+            const typeDisplay = getErrorTypeDisplayName(issue.type || 'unknown');
+            const codeDescription = getErrorCodeDescription(issue.code);
+            return `
+                <tr class="issue-row issue-${typeClass}">
+                    <td class="line-cell">${issue.line || '-'}</td>
+                    <td class="column-cell">${issue.column || '-'}</td>
+                    <td class="type-cell"><span class="issue-badge ${typeClass}">${typeDisplay}</span></td>
+                    <td class="code-cell" title="${codeDescription}"><code>${issue.code || '-'}</code><br><small class="code-desc">${codeDescription}</small></td>
+                    <td class="message-cell">${escapeHtml(issue.message || '-')}</td>
+                    <td class="symbol-cell"><code>${issue.symbol || '-'}</code></td>
+                </tr>
+            `;
+        }).join('');
+    }
+    
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+</script>
+{% endblock %}
+

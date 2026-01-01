@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+
+{% block title %}概览{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h2>扫描结果概览</h2>
+    
+    <div id="loading" class="loading">正在加载数据...</div>
+    <div id="error" class="error" style="display: none;"></div>
+    
+    <div id="content" style="display: none;">
+        <!-- 扫描元数据 -->
+        <section class="section metadata-section">
+            <h3>扫描信息</h3>
+            <div class="metadata-grid">
+                <div class="metadata-item">
+                    <span class="metadata-label">扫描时间:</span>
+                    <span class="metadata-value" id="scan-time">-</span>
+                </div>
+                <div class="metadata-item">
+                    <span class="metadata-label">项目路径:</span>
+                    <span class="metadata-value" id="project-path">-</span>
+                </div>
+                <div class="metadata-item">
+                    <span class="metadata-label">扫描文件数:</span>
+                    <span class="metadata-value" id="total-files">-</span>
+                </div>
+                <div class="metadata-item">
+                    <span class="metadata-label">扫描耗时:</span>
+                    <span class="metadata-value" id="scan-duration">-</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 问题统计 -->
+        <section class="section stats-section">
+            <h3>问题统计</h3>
+            <div class="stats-container">
+                <div class="stat-card total">
+                    <div class="stat-value" id="total-issues">0</div>
+                    <div class="stat-label">总问题数</div>
+                </div>
+                <div class="stat-card error">
+                    <div class="stat-value" id="error-count">0</div>
+                    <div class="stat-label">❌ 错误 (E)</div>
+                </div>
+                <div class="stat-card warning">
+                    <div class="stat-value" id="warning-count">0</div>
+                    <div class="stat-label">⚠️ 警告 (W)</div>
+                </div>
+                <div class="stat-card refactor">
+                    <div class="stat-value" id="refactor-count">0</div>
+                    <div class="stat-label">🔧 重构 (R)</div>
+                </div>
+                <div class="stat-card convention">
+                    <div class="stat-value" id="convention-count">0</div>
+                    <div class="stat-label">📋 规范 (C)</div>
+                </div>
+                <div class="stat-card information">
+                    <div class="stat-value" id="information-count">0</div>
+                    <div class="stat-label">ℹ️ 信息 (I)</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 问题类型分布图表 -->
+        <section class="section chart-section">
+            <h3>问题类型分布</h3>
+            <div class="chart-container">
+                <canvas id="typeChart"></canvas>
+            </div>
+        </section>
+
+        <!-- Top 文件 -->
+        <section class="section top-section">
+            <div class="top-container">
+                <div class="top-column">
+                    <h3>问题最多的文件 (Top 10)</h3>
+                    <div id="top-files" class="top-list"></div>
+                </div>
+                <div class="top-column">
+                    <h3>最常见的问题代码 (Top 10)</h3>
+                    <div id="top-codes" class="top-list"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 快速操作 -->
+        <section class="section actions-section">
+            <a href="{{ url_for('files') }}" class="btn btn-primary">查看所有文件</a>
+        </section>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ url_for('static', filename='js/charts.js') }}"></script>
+<script>
+    // 加载数据
+    fetch('/api/data')
+        .then(response => response.json())
+        .then(data => {
+            if (data.error) {
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('error').style.display = 'block';
+                document.getElementById('error').textContent = data.error;
+                return;
+            }
+            
+            // 显示内容
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('content').style.display = 'block';
+            
+            // 填充元数据
+            const metadata = data.scan_metadata || {};
+            document.getElementById('scan-time').textContent = formatTimestamp(metadata.timestamp);
+            document.getElementById('project-path').textContent = metadata.project_path || '-';
+            document.getElementById('total-files').textContent = metadata.total_files || 0;
+            document.getElementById('scan-duration').textContent = formatDuration(metadata.scan_duration_seconds);
+            
+            // 填充统计
+            const summary = data.summary || {};
+            const issuesByType = summary.issues_by_type || {};
+            document.getElementById('total-issues').textContent = summary.total_issues || 0;
+            document.getElementById('error-count').textContent = issuesByType.error || 0;
+            document.getElementById('warning-count').textContent = issuesByType.warning || 0;
+            document.getElementById('refactor-count').textContent = issuesByType.refactor || 0;
+            document.getElementById('convention-count').textContent = issuesByType.convention || 0;
+            document.getElementById('information-count').textContent = issuesByType.information || 0;
+            
+            // 创建图表
+            createTypeChart(issuesByType);
+            
+            // 填充Top列表
+            renderTopFiles(summary.top_files_by_issues || []);
+            renderTopCodes(summary.issues_by_code || {});
+        })
+        .catch(error => {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('error').style.display = 'block';
+            document.getElementById('error').textContent = '加载数据失败: ' + error.message;
+        });
+    
+    function formatTimestamp(timestamp) {
+        if (!timestamp) return '-';
+        try {
+            const date = new Date(timestamp);
+            return date.toLocaleString('zh-CN');
+        } catch {
+            return timestamp;
+        }
+    }
+    
+    function formatDuration(seconds) {
+        if (!seconds) return '-';
+        if (seconds < 1) {
+            return (seconds * 1000).toFixed(0) + ' ms';
+        }
+        return seconds.toFixed(2) + ' s';
+    }
+    
+    function renderTopFiles(files) {
+        const container = document.getElementById('top-files');
+        if (!files || files.length === 0) {
+            container.innerHTML = '<p class="empty">暂无数据</p>';
+            return;
+        }
+        
+        container.innerHTML = files.map((file, index) => {
+            const encodedPath = encodeURIComponent(file.path);
+            return `
+                <div class="top-item">
+                    <span class="top-rank">${index + 1}</span>
+                    <a href="/file/${encodedPath}" class="top-link">${file.path}</a>
+                    <span class="top-count">${file.issue_count} 个问题</span>
+                </div>
+            `;
+        }).join('');
+    }
+    
+    function renderTopCodes(codes) {
+        const container = document.getElementById('top-codes');
+        const codeList = Object.entries(codes).sort((a, b) => b[1] - a[1]).slice(0, 10);
+        
+        if (!codeList || codeList.length === 0) {
+            container.innerHTML = '<p class="empty">暂无数据</p>';
+            return;
+        }
+        
+        container.innerHTML = codeList.map(([code, count], index) => {
+            const description = getErrorCodeDescription(code);
+            return `
+                <div class="top-item">
+                    <span class="top-rank">${index + 1}</span>
+                    <span class="top-code" title="${description}">${code}</span>
+                    <span class="top-code-desc">${description}</span>
+                    <span class="top-count">${count} 次</span>
+                </div>
+            `;
+        }).join('');
+    }
+</script>
+{% endblock %}
+
